@@ -1,0 +1,23 @@
+{
+  "name": "probewise",
+  "displayName": "ProbeWise",
+  "version": "0.2.0",
+  "description": "Embedded development with a real board (Arm Cortex-M, RISC-V, ESP32, AVR): debug probe access, RTOS and crash diagnosis, and search across reference manuals, datasheets and schematics.",
+  "author": { "name": "OpportuniTree" },
+  "license": "MIT",
+  "keywords": ["embedded", "arm", "cortex-m", "stm32", "risc-v", "esp32", "esp-idf", "avr", "freertos", "zephyr", "yocto", "debugger", "st-link", "j-link"],
+  "userConfig": {
+    "read_only": {
+      "type": "boolean",
+      "title": "Read-only mode",
+      "description": "Refuse every write to the board: memory, registers, flash, reset and serial input. Halting is still possible unless the board profile forbids it.",
+      "default": false
+    },
+    "confirm_writes": {
+      "type": "boolean",
+      "title": "Ask before changing the board",
+      "description": "Ask before each write, reset or halt, even if you have allowed the tool. Flashing and erasing always ask.",
+      "default": true
+    }
+  }
+}

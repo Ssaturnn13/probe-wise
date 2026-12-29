@@ -1,0 +1,6 @@
+{
+  "name": "probewise",
+  "description": "Embedded development tools for Arm, RISC-V, ESP32 and AVR",
+  "owner": { "name": "OpportuniTree" },
+  "plugins": [{ "name": "probewise", "source": "./", "description": "Debug probe access, RTOS and crash diagnosis, and manual search for Arm, RISC-V, ESP32 and AVR boards" }]
+}

@@ -1,0 +1,19 @@
+<device><name>STM32F405</name><cpu><name>CM4</name><nvicPrioBits>4</nvicPrioBits></cpu><size>32</size><resetValue>0</resetValue>
+<peripherals>
+<peripheral><name>RCC</name><groupName>RCC</groupName><baseAddress>0x40023800</baseAddress><registers>
+ <register><name>PLLCFGR</name><addressOffset>4</addressOffset><fields>
+  <field><name>PLLN0</name><description>mult</description><bitOffset>6</bitOffset><bitWidth>1</bitWidth></field>
+  <field><name>PLLN1</name><description>mult</description><bitOffset>7</bitOffset><bitWidth>1</bitWidth></field>
+  <field><name>PLLN2</name><description>mult</description><bitOffset>8</bitOffset><bitWidth>1</bitWidth></field></fields></register></registers></peripheral>
+<peripheral><name>USART1</name><groupName>USART</groupName><baseAddress>0x40011000</baseAddress><interrupt><name>USART1</name><value>37</value></interrupt><registers>
+ <register><name>SR</name><addressOffset>0</addressOffset></register><register><name>DR</name><addressOffset>4</addressOffset></register>
+ <register><name>BRR</name><addressOffset>8</addressOffset><fields><field><name>DIV</name><bitRange>[15:0]</bitRange></field></fields></register>
+ <register><name>CR1</name><addressOffset>0xC</addressOffset><fields>
+  <field><name>UE</name><lsb>13</lsb><msb>13</msb><enumeratedValues><enumeratedValue><name>On</name><value>1</value></enumeratedValue></enumeratedValues></field></fields></register></registers></peripheral>
+<peripheral derivedFrom="USART1"><name>USART6</name><baseAddress>0x40011400</baseAddress><interrupt><name>USART6</name><value>71</value></interrupt></peripheral>
+<peripheral><name>GPIOA</name><groupName>GPIO</groupName><baseAddress>0x40020000</baseAddress><registers>
+ <register><name>ODR</name><addressOffset>0x14</addressOffset><fields>
+  <field><name>ODR%s</name><dim>16</dim><dimIncrement>1</dimIncrement><description>data</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field></fields></register></registers></peripheral>
+<peripheral><name>FLASH</name><groupName>FLASH</groupName><baseAddress>0x40023C00</baseAddress></peripheral>
+<peripheral><name>EXTI</name><baseAddress>0x40013C00</baseAddress><interrupt><name>EXTI0</name><value>6</value></interrupt></peripheral>
+</peripherals></device>

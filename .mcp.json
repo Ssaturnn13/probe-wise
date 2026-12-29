@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "probe": {
+      "command": "uv",
+      "args": ["run", "--quiet", "--no-dev", "--frozen", "--project", "${CLAUDE_PLUGIN_ROOT}/server", "probewise-probe"],
+      "env": {
+        "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv-probe",
+        "PROBEWISE_PROJECT": "${CLAUDE_PROJECT_DIR}",
+        "PROBEWISE_READ_ONLY": "${user_config.read_only}"
+      }
+    },
+    "docs": {
+      "command": "uv",
+      "args": ["run", "--quiet", "--no-dev", "--frozen", "--project", "${CLAUDE_PLUGIN_ROOT}/server", "probewise-docs"],
+      "env": {
+        "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv-docs",
+        "PROBEWISE_PROJECT": "${CLAUDE_PROJECT_DIR}"
+      }
+    }
+  }
+}
