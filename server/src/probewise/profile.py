@@ -37,6 +37,10 @@ def bench_dir(create: bool = False) -> Path:
     d = project_dir() / ".probewise"
     if create:
         d.mkdir(parents=True, exist_ok=True)
+        ignore = d / ".gitignore"
+        if not ignore.exists():
+            ignore.write_text("# board.toml is worth committing. These are local working files, and may hold private data.\n*.jsonl\ncaptures/\nreports/\ndocs.sqlite*\n",
+                              encoding="utf-8")
     return d
 
 

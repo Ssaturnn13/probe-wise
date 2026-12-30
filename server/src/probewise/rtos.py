@@ -6,8 +6,9 @@ the kernel version and configuration that were actually built.
 from __future__ import annotations
 
 import struct
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
+from . import evidence
 from .arch import Arch
 from .backends import Target
 from .elf import Elf
@@ -443,6 +444,7 @@ def report(t: Target, elf: Elf, which: str | None, hold: bool, arch: Arch) -> st
         if x.where:
             out.append("      at " + " <- ".join(x.where[:5]))
     finds = analyse(tasks, arch.irq_stack_cost)
+    evidence.attach("tasks", [asdict(x) for x in tasks])
     if finds:
         out += ["Problems found:"] + [f"  - {f}" for f in finds]
     if not hold:

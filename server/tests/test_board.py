@@ -95,11 +95,14 @@ def test_pyocd_path_reads_without_stopping_the_cpu(emulated, firmware):
     assert "DEADLOCK" in P.rtos_report()
     assert "USART6 has priority 0" in P.irq_report()
     assert "DIV = 0x2d9" in P.reg_read("USART1.BRR")
+    r = P.signal_record(["g_loops", "holder of g_i2c_lock", "USART1.BRR"], 0.5)
+    assert "holder of g_i2c_lock: sensor all the time" in r and "USART1.BRR: 729 all the time" in r and "stops the CPU" not in r
     assert fp.halts == 0
     P.profile.update({"halt_ok": "false"})
     assert "DEADLOCK" in P.rtos_report()  # allowed here, because nothing stops
     P.profile.update({"halt_ok": "true"})
     assert "halted" in P.target_control("halt") and fp.halts == 1
+    assert "nothing would change" in P.signal_record(["g_loops"], 0.5)
     assert "PC is" in P.core_registers()
     assert "running" in P.target_control("resume")
     assert "pack" in P.flash_program()

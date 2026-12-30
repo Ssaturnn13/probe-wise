@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import bisect
+import posixpath
 import re
 import struct
 from functools import lru_cache
@@ -15,6 +16,15 @@ from . import insn
 
 AVR_DATA = 0x800000  # where avr-gcc and GDB put data memory, to tell it apart from flash
 Reader = Callable[[int, int], bytes]
+
+
+def _join(*parts: bytes) -> str:
+    """Join paths as the compiler meant them, which may have been on Windows."""
+    out = ""
+    for p in parts:
+        p = p.decode(errors="replace").replace("\\", "/")
+        out = p if p.startswith("/") or p[1:3] == ":/" else f"{out}/{p}" if out and p else out or p
+    return posixpath.normpath(out)
 
 
 class Type:
@@ -123,8 +133,20 @@ class Elf:
         if i >= 0:
             lo, hi, name, line = self._lines[i]
             if lo <= addr < hi:
-                return f"{name}:{line}"
+                return f"{name.rsplit('/', 1)[-1]}:{line}"
         return None
+
+    def source_at(self, addr: int) -> tuple[str, int] | None:
+        """The full path the compiler recorded, and the line."""
+        if self.line_at(addr) is None:
+            return None
+        _, _, name, line = self._lines[bisect.bisect_right(self._lines, (addr & self._mask, 1 << 40, "", 0)) - 1]
+        return name, line
+
+    def sources(self, tail: str) -> list[str]:
+        """Full paths of the compiled files whose path ends in `tail`."""
+        self.line_at(0)
+        return sorted({n for _, _, n, _ in self._lines if n == tail or n.endswith("/" + tail)})
 
     def _load_lines(self):
         out = []
@@ -135,7 +157,12 @@ class Elf:
             if lp is None:
                 continue
             files = lp["file_entry"]
-            base = 0 if lp["version"] >= 5 else 1
+            v5 = lp["version"] >= 5
+            base = 0 if v5 else 1
+            home = cu.get_top_DIE().attributes.get("DW_AT_comp_dir")
+            home = home.value if home else b""
+            dirs = list(lp["include_directory"]) if v5 else [home, *lp["include_directory"]]
+            names = [_join(home, dirs[f.dir_index] if f.dir_index < len(dirs) else b"", f.name) for f in files]
             prev = None
             for e in lp.get_entries():
                 st = e.state
@@ -144,7 +171,7 @@ class Elf:
                 if prev is not None and st.address > prev[0]:
                     idx = prev[1] - base
                     if 0 <= idx < len(files):
-                        out.append((prev[0], st.address, files[idx].name.decode(errors="replace").rsplit("/", 1)[-1], prev[2]))
+                        out.append((prev[0], st.address, names[idx], prev[2]))
                 prev = None if st.end_sequence else (st.address, st.file, st.line)
         out.sort()
         return out

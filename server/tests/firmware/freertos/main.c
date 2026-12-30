@@ -109,7 +109,26 @@ void USART6_IRQHandler(void) { /* enabled at priority 0: too urgent to call the 
   portYIELD_FROM_ISR(woken);
 }
 
+/* ---- what a timer and DMA would leave in RAM: one port sampled at 1 MHz with I2C on bits 6 and 7, and two interleaved ADC channels */
+uint16_t g_port[1200], g_adc[400];
+static unsigned port_n;
+static void bus(int scl, int sda) { for (int i = 0; i < 5 && port_n < 1200; i++) g_port[port_n++] = (uint16_t)(scl << 6 | sda << 7 | 0x0101); }
+static void i2c_byte(unsigned v) { for (int i = 8; i >= 0; i--) { bus(0, v >> i & 1); bus(1, v >> i & 1); } bus(0, 0); } /* 8 bits and the answer */
+static void i2c_frame(unsigned a, unsigned b, int answered) {
+  bus(1, 1); bus(1, 0); bus(0, 0);
+  i2c_byte(a << 1 | !answered);
+  if (answered) i2c_byte(b << 1);
+  bus(1, 0); bus(1, 1);
+}
+static void fill_samples(void) {
+  i2c_frame(0x90, 0x1A, 1);
+  i2c_frame(0x92, 0, 0);
+  while (port_n < 1200) bus(1, 1);
+  for (int i = 0; i < 200; i++) { g_adc[2 * i] = (uint16_t)(2048 + (i % 50) * 10); g_adc[2 * i + 1] = i > 120 && i < 130 ? 900 : 3000; }
+}
+
 int main(void) {
+  fill_samples();
   rtt_init();
   USART1_BRR = 729;
   USART1_CR1 = (1u << 13) | (1u << 3) | (1u << 2);

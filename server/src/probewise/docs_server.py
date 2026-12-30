@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import threading
 
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import ToolAnnotations
 
-from . import docs, netlist, profile, svd
+from . import docs, evidence, netlist, profile, svd
 
 server = MCPServer("probewise-docs", instructions=(
     "Search the project's own chip manuals, datasheets, errata, board manuals and schematics. Every result carries a document and "
@@ -27,7 +28,7 @@ def db():
     return _db
 
 
-def tool(annotations=READ):
+def tool(annotations=READ, record=False):
     """Serialise calls and turn expected errors into plain text the agent can act on."""
     def deco(fn):
         @functools.wraps(fn)
@@ -37,7 +38,18 @@ def tool(annotations=READ):
                     return fn(*a, **k)
                 except (KeyError, ValueError, FileNotFoundError) as e:
                     return f"Error: {e.args[0] if e.args else e}"
-        return server.tool(annotations=annotations, structured_output=False)(run)
+
+        @functools.wraps(fn)
+        def recorded(*a, **k):
+            with _lock:
+                evidence.begin()
+                out = run(*a, **k)
+                if not isinstance(out, str) or out.startswith("Error:"):
+                    return out
+                return f"{out}\n[{evidence.add('D', fn.__name__, dict(inspect.signature(fn).bind(*a, **k).arguments), out)}]"
+        run.recorded = recorded if record else run
+        server.tool(annotations=annotations, structured_output=False)(run.recorded)
+        return run
     return deco
 
 
@@ -110,7 +122,7 @@ def docs_remove(doc: str) -> str:
     return f"Removed {doc} from the index."
 
 
-@tool()
+@tool(record=True)
 def doc_search(query: str, doc: str = "", kind: str = "", limit: int = 5) -> str:
     """Search the manuals by keyword. Returns document, page, chapter path and a snippet, best first.
 
@@ -123,7 +135,7 @@ def doc_search(query: str, doc: str = "", kind: str = "", limit: int = 5) -> str
     return "\n\n".join(f"{r['doc']} p.{r['page']}{_flag(r)}\n  {_short(r['section']) or '(no outline)'}\n  {r['snippet']}" for r in rows)
 
 
-@tool()
+@tool(record=True)
 def doc_register(name: str) -> str:
     """Find the page that defines a register, such as RCC_CFGR, TIM2_CR1, GPIOA_MODER or SCB_CFSR, and return that page.
 
@@ -145,7 +157,7 @@ def doc_register(name: str) -> str:
     return "\n".join(out)
 
 
-@tool()
+@tool(record=True)
 def doc_read(doc: str, first_page: int, last_page: int = 0, layout: bool = False) -> str:
     """Read up to 6 pages of a document as text.
 
@@ -199,7 +211,7 @@ def schematic_find(doc: str, label: str, show: int = 1):
     return [f"{listing}\n\nShowing match {i}, page {h['page']}.", Image(data=docs.render(db(), doc, h["page"], box, 1100), format="png")]
 
 
-@tool()
+@tool(record=True)
 def netlist_query(query: str) -> str:
     """Trace a connection in the exported netlist: a net name, a part ('U3'), or a pin ('U1.PA5' or 'PA5').
 
@@ -211,7 +223,7 @@ def netlist_query(query: str) -> str:
     return netlist.query(netlist.load(p), query)
 
 
-@tool()
+@tool(record=True)
 def svd_describe(name: str) -> str:
     """Describe a peripheral, register or field from the chip's SVD file: address, access, reset value and bit layout. No board needed."""
     p = profile.resolve(profile.load().get("svd"))

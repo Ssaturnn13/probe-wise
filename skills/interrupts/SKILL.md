@@ -5,7 +5,7 @@ description: Work with interrupts on Cortex-M, RISC-V and ESP32: an interrupt th
 
 # Interrupts
 
-`irq_report` first. It lists what is enabled, pending and active, with priority and handler. On Cortex-M it also flags handlers that are missing or too urgent for FreeRTOS.
+`irq_report` first. It lists what is enabled, pending and active, with priority and handler. On Cortex-M it also flags handlers that are missing or too urgent for FreeRTOS. The show-root-cause skill draws them by priority.
 
 The steps below use Cortex-M names. The same path on other chips: peripheral flag and enable bit, interrupt controller, CPU enable, handler.
 

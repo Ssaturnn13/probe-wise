@@ -33,11 +33,14 @@ def test_servers_start_and_answer(tmp_path):
 
     async def both():
         return await asyncio.gather(talk("docs", [("docs_list", {}), ("board_profile", {"changes": {"chip": "STM32F407VG"}})]),
-                                    talk("probe", [("target_status", {}), ("probe_list", {})]))
+                                    talk("probe", [("target_status", {}), ("probe_list", {}),
+                                                   ("debug_map", {"title": "x", "steps": [{"id": "s", "kind": "symptom", "text": "It hangs"}]})]))
     (dt, dr), (pt, pr) = asyncio.run(both())
-    assert len(dt) == 12 and len(pt) == 26, (len(dt), len(pt))
+    assert len(dt) == 12 and len(pt) == 29, (len(dt), len(pt))
     assert all(t.description and t.annotations for t in dt + pt)
     assert "Nothing is indexed" in dr[0].content[0].text and "STM32F407VG" in dr[1].content[0].text
     assert "Not connected" in pr[0].content[0].text and "robe" in pr[1].content[0].text
+    assert "CAUSE NOT FOUND YET" in pr[2].content[0].text and (tmp_path / ".probewise/reports/root-cause.html").exists()
+    assert "explains" in json.dumps(next(t for t in pt if t.name == "debug_map").input_schema)
     if os.environ.get("SHOW_SIZE"):
         print(sum(len(t.model_dump_json(exclude_none=True)) for t in dt + pt), "characters of tool definitions")

@@ -48,3 +48,5 @@ ESP32: see the esp32-idf skill. AVR has no faults: a restart without a reset cau
 **Not a fault, just stuck**: halt two or three times and compare where it is, or use `cpu_profile`. A loop on a status flag means that flag never came: check that peripheral.
 
 After the fix, reproduce the original trigger on the board and show that `fault_report` stays clean.
+
+To show the user the way from the symptom to the cause, draw it: see the show-root-cause skill.

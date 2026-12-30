@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import atexit
 import functools
+import inspect
+import json
+import re
 import struct
 import threading
 
@@ -10,11 +13,12 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from . import arch as archmod
-from . import backends, bench, cortexm, crashlog, docs, elf as elfmod, guard, profile, rtos, svd as svdmod
+from . import backends, bench, cortexm, crashlog, debugmap, docs, elf as elfmod, evidence, guard, profile, rtos, signals, svd as svdmod, views
 
 server = MCPServer("probewise-probe", instructions=(
     "Look at and control a microcontroller board (Arm Cortex-M, RISC-V, ESP32, AVR) through its debug probe. Read before you theorise: take evidence from the target "
-    "(fault_report, rtos_report, irq_report, reg_read) before proposing a cause, and check a fix on the target afterwards."))
+    "(fault_report, rtos_report, irq_report, reg_read) before proposing a cause, and check a fix on the target afterwards. Answers end with a number such as [P3]. When the cause is clear, or the user "
+    "asks where the problem is, draw it with debug_map, which cites those numbers."))
 _lock = threading.RLock()
 _target: backends.Target | None = None
 
@@ -23,7 +27,8 @@ RUN = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_h
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 
-def tool(annotations=READ):
+def tool(annotations=READ, record=True):
+    """Serialise calls, turn expected errors into text, and number each answer the agent gets so that debug_map can cite it."""
     def deco(fn):
         @functools.wraps(fn)
         def run(*a, **k):
@@ -35,8 +40,30 @@ def tool(annotations=READ):
                 except (TimeoutError, ConnectionError, OSError) as e:
                     _drop()
                     return f"Error: lost the connection to the target ({e}). Call probe_connect again."
-        return server.tool(annotations=annotations, structured_output=False)(run)
+
+        @functools.wraps(fn)
+        def recorded(*a, **k):
+            with _lock:
+                evidence.begin()
+                out = run(*a, **k)
+                return f"{out}\n[{_record(fn, a, k, out)}]" if not out.startswith("Error:") else out
+        run.recorded = recorded if record else run
+        server.tool(annotations=annotations, structured_output=False)(run.recorded)
+        return run
     return deco
+
+
+def _record(fn, a, k, out: str) -> str:
+    more = {}
+    try:
+        e = _elf()
+        if fn.__name__ in ("fault_report", "crash_log_decode"):
+            more["frames"] = debugmap.frames(out, e)
+        if "tasks" in evidence._attached:
+            debugmap.task_code(evidence._attached["tasks"], e)
+    except (OSError, ValueError):
+        pass  # the sources are a bonus: never lose a reading over them
+    return evidence.add("P", fn.__name__, dict(inspect.signature(fn).bind(*a, **k).arguments), out, more)
 
 
 def _drop():
@@ -132,7 +159,7 @@ def _image_mismatch(t, e) -> str:
 
 # ---- connection ---------------------------------------------------------------------------
 
-@tool()
+@tool(record=False)
 def probe_list() -> str:
     """List the debug probes plugged into this computer (ST-Link, J-Link, CMSIS-DAP). Does not touch the board."""
     ps = backends.list_probes()
@@ -195,7 +222,7 @@ def probe_connect(under_reset: bool = False) -> str:
     return "\n".join(x for x in out if x)
 
 
-@tool(RUN)
+@tool(RUN, record=False)
 def probe_disconnect() -> str:
     """Disconnect and leave the program running. Frees the probe for other tools such as STM32CubeIDE."""
     _drop()
@@ -459,7 +486,7 @@ def var_read(expression: str, depth: int = 2) -> str:
     return text if ty.kind in ("struct", "union") else f"{expression} ({ty.label()} at {addr:#010x}) = {text}"
 
 
-@tool()
+@tool(record=False)
 def symbol_lookup(query: str) -> str:
     """Turn an address into function, file and line, or find symbols whose name contains some text. Works without a board."""
     e = _elf(True)
@@ -553,6 +580,54 @@ def pin_state(pin: str) -> str:
     return bench.pin_state(tgt(), _svd(True), pin)
 
 
+# ---- signals over time --------------------------------------------------------------------
+
+def _signals(c: signals.Capture, decode: str = "") -> str:
+    text = signals.report(c, decode)
+    evidence.attach("signals", c.data())
+    return "\n".join([text] + c.notes)
+
+
+@tool()
+def signal_record(names: list[str], seconds: float = 2, may_halt: bool = False) -> str:
+    """Record how signals change over time through the debug probe alone, with no logic analyzer. debug_map can then draw them as waves.
+
+    names: up to 8 of: a variable ('g_state', 'pid.error'), an STM32 pin ('PA5'), a register or field ('TIM2.CNT'), 'running task'
+    (FreeRTOS, Zephyr), or 'holder of g_lock' (which task holds a FreeRTOS mutex). Good for what changes over milliseconds or slower. For buses and other fast pins, see signal_load.
+    Over a GDB server each sample stops the CPU briefly: that needs may_halt=true.
+    """
+    t = tgt()
+    if not t.live_reads:
+        _may_halt()
+        if not may_halt:
+            return ("Error: this connection stops the CPU for each sample, hundreds of times. Call again with may_halt=true if that is safe on "
+                    "this board, or connect through pyOCD.")
+    return _signals(signals.record(t, _elf(), _svd(), names, max(0.05, min(seconds, 30))))
+
+
+@tool()
+def signal_load(source: str, sample_rate_hz: float = 0, channels: dict[str, str] | None = None, decode: str = "", oldest: int = 0,
+                start_ms: float = 0, end_ms: float = 0) -> str:
+    """Load signals that were sampled at a steady rate, to analyse them and draw them as waves in debug_map.
+
+    source is one of:
+      an array in the firmware, 'g_adc_buf': samples that DMA or a timer stored. This turns the chip into its own logic analyzer or scope.
+        sample_rate_hz is needed. channels: {"SDA": "bit 7"} for one pin of a sampled port, {"VBAT": "every 2 from 1"} for interleaved ADC
+        channels, or nothing for the plain values. oldest: index of the oldest sample, for a ring buffer.
+      a VCD or CSV file from PulseView, Saleae Logic or a scope. channels renames and picks: {"SDA": "D1"}.
+    decode: 'i2c scl=SCL sda=SDA' or 'uart rx=RX baud=115200' lists the transfers and finds errors.
+    """
+    e = _elf()
+    picks = channels or {}
+    if e and re.match(r"\w+", source) and re.match(r"\w+", source)[0] in e.symbols and not re.search(r"\.(vcd|csv|txt)$", source, re.I):
+        _halts_for_reads()
+        return _signals(signals.from_buffer(tgt(), e, source, sample_rate_hz, picks, oldest), decode)
+    p = profile.resolve(source)
+    if not p.is_file():
+        return f"Error: {source} is neither an array in the firmware nor a file"
+    return _signals(signals.from_file(p, picks, sample_rate_hz, start_ms / 1e3, end_ms / 1e3), decode)
+
+
 # ---- talking to the firmware --------------------------------------------------------------
 
 @tool(RUN)
@@ -574,7 +649,7 @@ def rtt_write(text: str, channel: int = 0) -> str:
     return f"Sent {n} of {len(data)} bytes."
 
 
-@tool()
+@tool(record=False)
 def serial_ports() -> str:
     """List serial ports on this computer. Most ST-Link boards add one, wired to a UART on the chip."""
     from serial.tools import list_ports
@@ -648,6 +723,32 @@ def flash_program(image: str = "") -> str:
     note = _image_mismatch(t, elfmod.load(path)) if path.suffix.lower() != ".hex" else ""
     t.resume()
     return f"Programmed {path.name} and restarted the board. {note}"
+
+
+# ---- showing the result ---------------------------------------------------------------------
+
+@tool(RUN, record=False)
+def debug_map(title: str, steps: list[debugmap.Step], fix: str = "", fix_check: list[str] | None = None, name: str = "root-cause") -> str:
+    """Draw the way from the symptom to the root cause as a graph, in an HTML file for the user, and return it as text too.
+
+    Each step has: id; kind (symptom, finding, cause, ruled_out, open = not checked yet); text, one short sentence; explains, the ids
+    of the steps it is a reason for (all but the symptom); evidence, a list of:
+      "P3: BFAR=0xc0000002"   words copied exactly from the answer numbered [P3] ("D2: ..." for a manual)
+      "main.c:93"             a line of the source
+      "user: it freezes after ten minutes"   what the user reported
+    A finding without evidence is drawn as assumed. title is the verdict in one sentence. fix_check cites readings taken after the fix.
+    Task, call chain, interrupt and signal drawings are added from the cited reports. Quote a line with its time ("at 12.3 ms") to mark it. Calling again with the same name updates the file.
+    """
+    d = profile.bench_dir(create=True) / "reports"
+    d.mkdir(exist_ok=True)
+    f = d / f"{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:60] or 'root-cause'}.html"
+    kept = f.with_suffix(".json")
+    m = debugmap.check(title, steps, fix, fix_check or [], _elf(), json.loads(kept.read_text(encoding="utf-8")) if kept.exists() else None)
+    cited = {q.code["cited"]: {"ref": q.ref, "quote": q.quote, "code": q.code} for n in m.nodes for q in n.proof if q.code}
+    kept.write_text(json.dumps(cited), encoding="utf-8")
+    p = profile.load()
+    f.write_text(views.page(m, " · ".join(p[k] for k in ("board", "chip") if p.get(k))), encoding="utf-8")
+    return f"{debugmap.as_text(m)}\n\nDrawn in {f}"
 
 
 def main() -> None:

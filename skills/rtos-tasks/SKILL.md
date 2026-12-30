@@ -5,7 +5,7 @@ description: Inspect and fix FreeRTOS or Zephyr tasks and threads: deadlocks, st
 
 # Tasks and threads
 
-Start with `rtos_report`. It shows each task's state, what it waits for, who holds that, the stack never used, and the call chain. It flags deadlock, inversion, starvation and low stacks. Take two snapshots a second apart: what doesn't change is stuck.
+Start with `rtos_report`. It shows each task's state, what it waits for, who holds that, the stack never used, and the call chain. It flags deadlock, inversion, starvation and low stacks. Take two snapshots a second apart: what doesn't change is stuck. The show-root-cause skill draws who waits for whom.
 
 | You see | It means |
 |---|---|

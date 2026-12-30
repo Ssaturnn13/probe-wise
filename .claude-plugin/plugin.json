@@ -1,9 +1,11 @@
 {
   "name": "probewise",
   "displayName": "ProbeWise",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Embedded development with a real board (Arm Cortex-M, RISC-V, ESP32, AVR): debug probe access, RTOS and crash diagnosis, and search across reference manuals, datasheets and schematics.",
   "author": { "name": "OpportuniTree" },
+  "homepage": "https://github.com/Ssaturnn13/probe-wise",
+  "repository": "https://github.com/Ssaturnn13/probe-wise",
   "license": "MIT",
   "keywords": ["embedded", "arm", "cortex-m", "stm32", "risc-v", "esp32", "esp-idf", "avr", "freertos", "zephyr", "yocto", "debugger", "st-link", "j-link"],
   "userConfig": {

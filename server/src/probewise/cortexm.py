@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import struct
 
+from . import evidence
 from .backends import Target, TargetError
 from .elf import Elf
 from .svd import Svd
@@ -287,7 +288,7 @@ def irq_report(t: Target, elf: Elf | None, svd: Svd | None) -> str:
 
     out.append("System handlers: " + ", ".join(f"{EXCEPTIONS[x]} prio {level(shpr[x - 4])}" for x in ((11, 14, 15) if base else (4, 5, 6, 11, 14, 15))))
     out.append("Enabled interrupts (lower number = more urgent):")
-    rows, warn = [], []
+    rows, warn, ladder = [], [], []
     vec = t.read(vtor, 4 * (16 + lines)) if any(en) or any(pend) else b""
     for i in range(lines):
         w, b = i // 32, 1 << (i % 32)
@@ -299,6 +300,7 @@ def irq_report(t: Target, elf: Elf | None, svd: Svd | None) -> str:
         hname = fn[2] if fn else f"{h:#010x}"
         name = (svd.interrupts.get(i) if svd else None) or f"IRQ{i}"
         state = "+".join(s for s, on in (("enabled", is_en), ("PENDING", is_pend), ("ACTIVE", is_act)) if on)
+        before = len(warn)
         rows.append((ipr[i], f"  {name} (IRQ{i}) prio {level(ipr[i])} {state} -> {hname}"))
         if is_en and fn and _is_default(elf, fn, name):
             warn.append(f"{name} is enabled but its vector is the default handler ({hname}): the CPU will hang there when it fires.")
@@ -309,6 +311,10 @@ def irq_report(t: Target, elf: Elf | None, svd: Svd | None) -> str:
                             "That can corrupt the kernel's lists. Raise the priority number.")
         if is_pend and not is_en:
             warn.append(f"{name} is pending but not enabled, so it will never run.")
+        ladder.append({"name": name, "raw": ipr[i], "level": level(ipr[i]), "state": state, "handler": hname, "problems": warn[before:]})
+    evidence.attach("interrupts", {
+        "rows": ladder, "ceiling": maxsys, "ceiling_level": level(maxsys) if maxsys else None,
+        "system": [{"name": EXCEPTIONS[x], "raw": shpr[x - 4], "level": level(shpr[x - 4])} for x in (11, 14, 15)]})
     out += [r for _, r in sorted(rows)] or ["  none"]
     if warn:
         out += ["Problems found:"] + [f"  - {w}" for w in warn]

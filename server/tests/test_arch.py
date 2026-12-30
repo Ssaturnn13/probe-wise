@@ -73,6 +73,12 @@ def test_deadlock_is_found(board, kind):
         assert "xQueueSemaphoreTake" in at and f"{task}_task" in at, at
         assert at.rstrip().endswith(")") and at.count("_task") == 1, at
     assert P.target_status() == "CPU is running."
+    s = P.signal_record(["g_loops", "holder of g_i2c_lock", "running task"], 0.6, True)
+    assert "holder of g_i2c_lock: sensor all the time" in s and "changes, from" in s and "running task: " in s and "running task: 0x" not in s, s
+    n = P.rtos_report.recorded().rsplit("[", 1)[1][:-1]
+    P.debug_map("Deadlock", [{"id": "s", "kind": "symptom", "text": "Stuck", "evidence": [f"{n}: DEADLOCK"]}])
+    page = (P.profile.bench_dir() / "reports/root-cause.html").read_text()
+    assert "so nobody can continue" in page and "is stuck at main.c:" in page
 
 
 @pytest.mark.parametrize("kind", ["riscv", "esp32", "esp32c3"])
@@ -146,6 +152,7 @@ def test_avr(board):
     P = board("avr", "avr")
     assert "celsius = -12" in P.var_read("g_sensor[0]") and '"motor"' in P.var_read("g_hot->label")
     assert " = 0" not in P.var_read("g_ticks")
+    assert "g_ticks: " in P.signal_record(["g_ticks"], 0.4, True) and "all the time" not in P.signal_record(["g_ticks"], 0.4, True)
     P.target_control("halt")
     r = P.fault_report()
     assert "no fault exceptions" in r and "main+" in r, r

@@ -1,6 +1,6 @@
 [project]
 name = "probewise"
-version = "0.2.0"
+version = "0.4.0"
 description = "MCP servers that give an AI agent a microcontroller board, its registers and its manuals"
 requires-python = ">=3.12"
 license = "MIT"
